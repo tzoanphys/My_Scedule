@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { armChime, playHourChime } from "./chime.js";
 import { bindFocus, bootChime, tickFocus } from "./focusClock.js";
 import Board from "./pages/Board.jsx";
+import SubjectDayPage from "./pages/SubjectDayPage.jsx";
 import DayPage from "./pages/DayPage.jsx";
 import Gate from "./pages/Gate.jsx";
 import AchievementsPage from "./pages/AchievementsPage.jsx";
@@ -76,6 +77,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<Board username={user.username} />} />
               <Route path="/day/:week/:day" element={<DayPage />} />
+              <Route path="/subject/:week/:day" element={<SubjectDayPage />} />
               <Route path="/plan/open/*" element={<ThemePlanPage />} />
               <Route path="/plan" element={<PlanPage />} />
               <Route path="/profile" element={<ProfilePage />} />

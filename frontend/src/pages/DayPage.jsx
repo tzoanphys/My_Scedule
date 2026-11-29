@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, saveDayKeepalive } from "../api.js";
 import { playHourChime } from "../chime.js";
-import { DAYS, dayTarget, formatClock, formatDay, formatStudied, liveElapsed, studyShare, TONES } from "../time.js";
+import { DAYS, dayTarget, formatClock, formatDay, formatSpoken, formatStudied, liveElapsed, studyShare, TONES } from "../time.js";
 import { useSignOut } from "../session.js";
 
 function mergeDay(prev, saved, keepText) {
@@ -421,6 +421,7 @@ export default function DayPage() {
   const chosenTarget = goalSeconds(goalDraft, savedTarget);
   const target = chosenTarget >= 15 * 60 ? chosenTarget : savedTarget;
   const elapsed = liveElapsed({ ...day, targetSeconds: target }, now, day.skew || 0);
+  const kept = Math.max(0, Number(day.keptSeconds) || 0);
   const remaining = Math.max(0, target - elapsed);
   const share = studyShare(elapsed, target);
   const goalHours = goalDraft ? goalDraft.hours : String(Math.floor(savedTarget / 3600));
@@ -463,10 +464,13 @@ export default function DayPage() {
               <div className="clock-sub">{day.completed ? "Complete" : "Remaining"}</div>
             </div>
           </div>
-          <p className="worked">{formatStudied(elapsed + (Number(day.keptSeconds) || 0))} studied of {formatStudied(target)}</p>
-          <div className="study-meter" role="img" aria-label={`${formatStudied(elapsed + (Number(day.keptSeconds) || 0))} of ${formatStudied(target)}`}>
+          <p className="worked">{formatStudied(elapsed)} studied of {formatStudied(target)}</p>
+          <div className="study-meter" role="img" aria-label={`${formatStudied(elapsed)} of ${formatStudied(target)}`}>
             <span style={{ width: `${share * 100}%` }} />
           </div>
+          {kept > 0 && (
+            <p className="hint">{formatSpoken(kept)} from an earlier countdown on this day stay with the theme.</p>
+          )}
           <div className="actions">
             {day.running ? (
               <button type="button" className="btn" onClick={() => runTimer("pause")} disabled={busy}>Pause</button>

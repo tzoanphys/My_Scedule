@@ -8,9 +8,12 @@ import com.orbit.planner.api.ApiTypes.DayView;
 import com.orbit.planner.api.ApiTypes.DetailCreate;
 import com.orbit.planner.api.ApiTypes.DetailUpdate;
 import com.orbit.planner.api.ApiTypes.ElapsedRequest;
+import com.orbit.planner.api.ApiTypes.SubjectDayView;
+import com.orbit.planner.api.ApiTypes.SubjectWrite;
 import com.orbit.planner.api.ApiTypes.WeekUpdate;
 import com.orbit.planner.api.ApiTypes.WeekView;
 import com.orbit.planner.service.PlannerService;
+import com.orbit.planner.service.SubjectService;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -28,9 +31,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api")
 public class PlannerController {
     private final PlannerService planner;
+    private final SubjectService subjects;
 
-    public PlannerController(PlannerService planner) {
+    public PlannerController(PlannerService planner, SubjectService subjects) {
         this.planner = planner;
+        this.subjects = subjects;
     }
 
     @GetMapping("/health")
@@ -56,6 +61,53 @@ public class PlannerController {
     @PutMapping("/weeks/{week}")
     public WeekView updateWeek(@PathVariable int week, @RequestBody WeekUpdate body) {
         return planner.updateWeek(week, body.startDate(), body.endDate(), body.program());
+    }
+
+    @PostMapping("/weeks/{week}/subject")
+    public WeekView addSubject(@PathVariable int week, @RequestBody(required = false) SubjectWrite body) {
+        subjects.add(week, body == null ? null : body.subject());
+        return planner.week(week);
+    }
+
+    @PutMapping("/weeks/{week}/subject")
+    public WeekView renameSubject(@PathVariable int week, @RequestBody(required = false) SubjectWrite body) {
+        subjects.rename(week, body == null ? null : body.subject());
+        return planner.week(week);
+    }
+
+    @DeleteMapping("/weeks/{week}/subject")
+    public WeekView removeSubject(@PathVariable int week) {
+        subjects.remove(week);
+        return planner.week(week);
+    }
+
+    @GetMapping("/weeks/{week}/subject/days/{day}")
+    public SubjectDayView subjectDay(@PathVariable int week, @PathVariable int day) {
+        return subjects.day(week, day);
+    }
+
+    @PostMapping("/weeks/{week}/subject/days/{day}/timer/{action}")
+    public SubjectDayView subjectTimer(@PathVariable int week, @PathVariable int day, @PathVariable String action,
+                                       @RequestBody(required = false) ElapsedRequest body) {
+        return switch (action) {
+            case "start" -> subjects.start(week, day);
+            case "pause" -> subjects.pause(week, day);
+            case "reset" -> subjects.reset(week, day);
+            case "sync" -> subjects.sync(week, day);
+            case "elapsed" -> {
+                if (body == null || body.elapsedSeconds() == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "elapsedSeconds is required");
+                }
+                yield subjects.setElapsed(week, day, body.elapsedSeconds());
+            }
+            case "goal" -> {
+                if (body == null || body.targetSeconds() == null) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "targetSeconds is required");
+                }
+                yield subjects.setTarget(week, day, body.targetSeconds());
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown timer action");
+        };
     }
 
     @GetMapping("/days/{week}/{day}")

@@ -62,8 +62,8 @@ export default function FocusPage() {
   const declared = (Number(session.back.hours) || 0) * 3600 + (Number(session.back.minutes) || 0) * 60;
   const span = session.back.span || declared;
   const used = span > 0 ? Math.max(0, Math.min(1, (span - shown) / span)) : 0;
-  const plain = session.mode === "open";
-  const share = plain ? 0 : (done ? 1 : used);
+  const countingUp = session.mode === "open";
+  const share = done ? 1 : used;
   const caption = done
     ? "Complete"
     : (session.mode === "open" ? (phase === "idle" ? "Ready" : "Elapsed") : (phase === "idle" ? "Ready" : "Remaining"));
@@ -109,17 +109,24 @@ export default function FocusPage() {
             </div>
           </div>
         )}
-        <div
-          className={`ring${plain ? " is-plain" : ""}${running && !plain ? " is-run" : ""}${done ? " is-done" : ""}`}
-          style={plain ? undefined : { "--p": share * 100 }}
-          role="timer"
-          aria-label={spoken}
-        >
-          <div className="ring-hole">
+        {countingUp ? (
+          <div className="focus-open" role="timer" aria-label={spoken}>
             <div className="clock">{clockText}</div>
             <div className="clock-sub">{caption}</div>
           </div>
-        </div>
+        ) : (
+          <div
+            className={`ring${running ? " is-run" : ""}${done ? " is-done" : ""}`}
+            style={{ "--p": share * 100 }}
+            role="timer"
+            aria-label={spoken}
+          >
+            <div className="ring-hole">
+              <div className="clock">{clockText}</div>
+              <div className="clock-sub">{caption}</div>
+            </div>
+          </div>
+        )}
         {session.mode === "back" && (
           <form
             className="adjust-row time-set"

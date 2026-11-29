@@ -49,6 +49,7 @@ function PrintSchedule({ weeks, sheet }) {
                   From {slashDate(week.startDate)}
                   <span> to {slashDate(week.endDate)}</span>
                   {week.program ? <strong>{`  ·  ${week.program}`}</strong> : null}
+                  {week.subject && week.subject.name ? <strong>{`  ·  Parallel ${week.subject.name}`}</strong> : null}
                 </p>
               </div>
               <div className="print-days">
@@ -83,6 +84,40 @@ function PrintSchedule({ weeks, sheet }) {
         </section>
       ))}
     </article>
+  );
+}
+
+function weekIsRunning(week) {
+  const main = week.days.some((day) => day.running && !day.completed);
+  const extra = week.subject && week.subject.days && week.subject.days.some((day) => day.running && !day.completed);
+  return main || extra;
+}
+
+function DayCard({ day, to, today, now, skew, tone }) {
+  const elapsed = liveElapsed(day, now, skew);
+  const target = dayTarget(day);
+  const state = cardStatus(day, now, skew);
+  const isToday = day.date === today;
+  return (
+    <Link className={`day ${tone}${isToday ? " today" : ""}`} to={to}>
+      {isToday && <span className="today-chip">Today</span>}
+      <div className="day-head">
+        <div className="day-name">
+          {day.dayName}
+          <span className="day-date">{formatDay(day.date) || "Set a start date"}</span>
+          <span className={`day-status ${state.kind}`}>{state.text}</span>
+        </div>
+        <DayIcon kind={ICONS[day.dayIndex]} />
+      </div>
+      <div className="box">
+        <span className="box-label">Theme</span>
+        <p className={day.theme ? "preview" : "preview empty"}>{day.theme || "Open to set the theme"}</p>
+      </div>
+      <StudyBar elapsed={elapsed} target={target} />
+      {day.detailCount > 0 && (
+        <p className="detail-count">{day.detailCount === 1 ? "1 detail" : `${day.detailCount} details`}</p>
+      )}
+    </Link>
   );
 }
 
@@ -130,6 +165,9 @@ export default function Board({ username }) {
   const [printing, setPrinting] = useState(false);
   const [printToken, setPrintToken] = useState(0);
   const [cue, setCue] = useState("");
+  const [subjectWeek, setSubjectWeek] = useState(0);
+  const [subjectName, setSubjectName] = useState("");
+  const [subjectMode, setSubjectMode] = useState("add");
   const chosePage = useRef(localStorage.getItem("orbit-page") != null);
   const programTimers = useRef({});
   const printRequest = useRef(0);
@@ -180,7 +218,7 @@ export default function Board({ username }) {
     chosePage.current = true;
   }, [weeks]);
 
-  const anyRunning = weeks.some((week) => week.days.some((day) => day.running && !day.completed));
+  const anyRunning = weeks.some(weekIsRunning);
 
   useEffect(() => {
     if (!anyRunning) return undefined;
@@ -196,9 +234,22 @@ export default function Board({ username }) {
     if (!anyRunning) return undefined;
     let notice = "";
     for (const week of weeks) {
-      for (const day of week.days) {
+      const tracks = [
+        ...week.days.map((day) => ({
+          day,
+          key: `${week.number}-${day.dayIndex}`,
+          label: day.theme || day.dayName,
+        })),
+        ...((week.subject && week.subject.days) || []).map((day) => ({
+          day,
+          key: `subject-${week.number}-${day.dayIndex}`,
+          label: week.subject.name || day.dayName,
+        })),
+      ];
+      for (const track of tracks) {
+        const day = track.day;
         if (!day.running || day.completed) continue;
-        const key = `${week.number}-${day.dayIndex}`;
+        const key = track.key;
         const left = dayTarget(day) - liveElapsed(day, now, skew);
         if (left > 0.05) {
           primed.current.add(key);
@@ -211,7 +262,7 @@ export default function Board({ username }) {
         }
         chimed.current.add(key);
         if (!notice) playHourChime();
-        notice = `${day.theme || day.dayName} · study time is in`;
+        notice = `${track.label} · study time is in`;
       }
     }
     if (!notice) return undefined;
@@ -313,6 +364,52 @@ export default function Board({ username }) {
     saveWeek(week.number, { startDate: week.startDate, endDate: value, program: week.program || "" });
   }
 
+  function applySavedWeek(saved) {
+    setWeeks((prev) => prev.map((item) => {
+      if (item.number !== saved.number) return item;
+      const active = document.activeElement ? document.activeElement.id : "";
+      if (active === `week-${saved.number}-program`) return { ...saved, program: item.program };
+      return saved;
+    }));
+  }
+
+  function openSubject(week, mode) {
+    setSubjectWeek(week.number);
+    setSubjectMode(mode);
+    setSubjectName(mode === "rename" && week.subject ? week.subject.name : "");
+  }
+
+  async function submitSubject(event, week) {
+    event.preventDefault();
+    const name = subjectName.trim();
+    if (!name) return;
+    setStatus("Saving…");
+    try {
+      const saved = subjectMode === "rename"
+        ? await api.renameSubject(week.number, name)
+        : await api.addSubject(week.number, name);
+      applySavedWeek(saved);
+      setSubjectWeek(0);
+      setStatus("Saved on this computer.");
+    } catch (err) {
+      setStatus(err.message || "Could not save that subject.");
+    }
+  }
+
+  async function removeSubject(week) {
+    const name = week.subject && week.subject.name ? week.subject.name : "this subject";
+    if (!window.confirm(`Remove ${name} from this week? Hours already studied stay on the ${name} plan.`)) return;
+    setStatus("Saving…");
+    try {
+      const saved = await api.removeSubject(week.number);
+      applySavedWeek(saved);
+      if (subjectWeek === week.number) setSubjectWeek(0);
+      setStatus("Saved on this computer.");
+    } catch (err) {
+      setStatus(err.message || "Could not remove that subject.");
+    }
+  }
+
   function changeProgram(week, value) {
     setWeeks((prev) => prev.map((item) => (item.number === week.number ? { ...item, program: value } : item)));
     clearTimeout(programTimers.current[week.number]);
@@ -326,6 +423,16 @@ export default function Board({ username }) {
   }
 
   const today = todayISO();
+
+  function subjectContinue(week, day) {
+    const days = (week.subject && week.subject.days) || [];
+    const todayDay = days.find((item) => item.date === day);
+    if (todayDay) return `/subject/${week.number}/${todayDay.dayIndex}`;
+    const open = days.find((item) => !item.completed);
+    const index = open ? open.dayIndex : 0;
+    return `/subject/${week.number}/${index}`;
+  }
+
   const onPage = [...weeks]
     .sort((a, b) => a.number - b.number)
     .filter((week) => (page === 0 ? week.number <= 2 : week.number >= 3));
@@ -376,6 +483,44 @@ export default function Board({ username }) {
                     <input id={`week-${week.number}-to`} type="date" value={week.endDate || ""} onChange={(event) => changeEnd(week, event.target.value)} />
                   </label>
                 </div>
+                {subjectWeek === week.number ? (
+                  <form className="subject-form" onSubmit={(event) => submitSubject(event, week)}>
+                    <input
+                      id={`week-${week.number}-subject`}
+                      value={subjectName}
+                      maxLength={500}
+                      placeholder="Subject, for example Physique"
+                      aria-label={`Subject for week ${week.number}`}
+                      onChange={(event) => setSubjectName(event.target.value)}
+                      autoFocus
+                    />
+                    <button type="submit" className="subject-btn is-set" disabled={!subjectName.trim()}>
+                      {subjectMode === "rename" ? "Save" : "Add"}
+                    </button>
+                    <button type="button" className="subject-btn" onClick={() => setSubjectWeek(0)}>Cancel</button>
+                  </form>
+                ) : week.subject && week.subject.name ? (
+                  <div className="subject-set">
+                    <Link
+                      className="subject-btn is-set"
+                      to={subjectContinue(week, today)}
+                      aria-label={`Continue ${week.subject.name}`}
+                    >
+                      {week.subject.name}
+                    </Link>
+                    <button type="button" className="subject-text" onClick={() => openSubject(week, "rename")}>Rename</button>
+                    <button type="button" className="subject-text" onClick={() => removeSubject(week)}>Remove</button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="subject-btn"
+                    aria-label={`Add a subject for week ${week.number}`}
+                    onClick={() => openSubject(week, "add")}
+                  >
+                    +
+                  </button>
+                )}
               </div>
               <label className="program">
                 <span>Program</span>
@@ -388,38 +533,39 @@ export default function Board({ username }) {
                 />
               </label>
               <div className="days">
-                {week.days.map((day) => {
-                  const elapsed = liveElapsed(day, now, skew);
-                  const target = dayTarget(day);
-                  const state = cardStatus(day, now, skew);
-                  const isToday = day.date === today;
-                  return (
-                    <Link
-                      key={day.dayIndex}
-                      className={`day ${TONES[day.dayIndex]}${isToday ? " today" : ""}`}
-                      to={`/day/${week.number}/${day.dayIndex}`}
-                    >
-                      {isToday && <span className="today-chip">Today</span>}
-                      <div className="day-head">
-                        <div className="day-name">
-                          {day.dayName}
-                          <span className="day-date">{formatDay(day.date) || "Set a start date"}</span>
-                          <span className={`day-status ${state.kind}`}>{state.text}</span>
-                        </div>
-                        <DayIcon kind={ICONS[day.dayIndex]} />
-                      </div>
-                      <div className="box">
-                        <span className="box-label">Theme</span>
-                        <p className={day.theme ? "preview" : "preview empty"}>{day.theme || "Open to set the theme"}</p>
-                      </div>
-                      <StudyBar elapsed={elapsed} target={target} />
-                      {day.detailCount > 0 && (
-                        <p className="detail-count">{day.detailCount === 1 ? "1 detail" : `${day.detailCount} details`}</p>
-                      )}
-                    </Link>
-                  );
-                })}
+                {week.days.map((day) => (
+                  <DayCard
+                    key={day.dayIndex}
+                    day={day}
+                    to={`/day/${week.number}/${day.dayIndex}`}
+                    today={today}
+                    now={now}
+                    skew={skew}
+                    tone={TONES[day.dayIndex]}
+                  />
+                ))}
               </div>
+              {week.subject && week.subject.name && (
+                <div className="parallel">
+                  <p className="parallel-label">
+                    <span>{week.subject.name}</span>
+                    <em>Parallel · each day starts at 3 hours. Open a day to change it. This time counts on the plan.</em>
+                  </p>
+                  <div className="days">
+                    {(week.subject.days || []).map((day) => (
+                      <DayCard
+                        key={day.dayIndex}
+                        day={day}
+                        to={`/subject/${week.number}/${day.dayIndex}`}
+                        today={today}
+                        now={now}
+                        skew={skew}
+                        tone="subject-day"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           ))}
         </main>

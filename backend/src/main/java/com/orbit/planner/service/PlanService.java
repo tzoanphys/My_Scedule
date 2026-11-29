@@ -9,15 +9,19 @@ import com.orbit.planner.model.HistoryDay;
 import com.orbit.planner.model.HistoryWeek;
 import com.orbit.planner.model.PlanCheckpoint;
 import com.orbit.planner.model.PlannerUser;
+import com.orbit.planner.model.SubjectDay;
 import com.orbit.planner.model.ThemePlan;
 import com.orbit.planner.model.WeekEntry;
+import com.orbit.planner.model.WeekSubject;
 import com.orbit.planner.repo.AchievementRepository;
 import com.orbit.planner.repo.DayRepository;
 import com.orbit.planner.repo.HistoryDayRepository;
 import com.orbit.planner.repo.HistoryWeekRepository;
 import com.orbit.planner.repo.PlanCheckpointRepository;
+import com.orbit.planner.repo.SubjectDayRepository;
 import com.orbit.planner.repo.ThemePlanRepository;
 import com.orbit.planner.repo.WeekRepository;
+import com.orbit.planner.repo.WeekSubjectRepository;
 import com.orbit.planner.web.CurrentAccount;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,11 +54,14 @@ public class PlanService {
     private final HistoryWeekRepository historyWeeks;
     private final WeekRepository weeks;
     private final AchievementRepository achievements;
+    private final WeekSubjectRepository weekSubjects;
+    private final SubjectDayRepository subjectDays;
     private final CurrentAccount accounts;
 
     public PlanService(ThemePlanRepository plans, PlanCheckpointRepository checkpoints, DayRepository days,
                        HistoryDayRepository historyDays, HistoryWeekRepository historyWeeks, WeekRepository weeks,
-                       AchievementRepository achievements, CurrentAccount accounts) {
+                       AchievementRepository achievements, WeekSubjectRepository weekSubjects,
+                       SubjectDayRepository subjectDays, CurrentAccount accounts) {
         this.plans = plans;
         this.checkpoints = checkpoints;
         this.days = days;
@@ -62,6 +69,8 @@ public class PlanService {
         this.historyWeeks = historyWeeks;
         this.weeks = weeks;
         this.achievements = achievements;
+        this.weekSubjects = weekSubjects;
+        this.subjectDays = subjectDays;
         this.accounts = accounts;
     }
 
@@ -116,6 +125,11 @@ public class PlanService {
         for (Achievement achievement : achievements.findByUserIdOrderByDayDateAscFinishedAtAsc(userId)) {
             if (sameSubject(achievement.getTheme(), fromKey)) {
                 achievement.setTheme(toLabel);
+            }
+        }
+        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
+            if (sameSubject(subject.getSubject(), fromKey)) {
+                subject.setSubject(toLabel);
             }
         }
         plans.flush();
@@ -293,6 +307,9 @@ public class PlanService {
         for (HistoryDay day : historyDays.findByUserId(userId)) {
             remember(names, day.getTheme());
         }
+        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
+            remember(names, subject.getSubject());
+        }
         return names;
     }
 
@@ -300,6 +317,11 @@ public class PlanService {
         Map<String, Double> totals = new LinkedHashMap<>();
         for (DayEntry day : days.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
             addStudied(totals, day.getTheme(), counted(day));
+        }
+        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
+            for (SubjectDay day : subjectDays.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, subject.getWeekNumber())) {
+                addStudied(totals, subject.getSubject(), counted(day));
+            }
         }
         HashSet<LocalDate> currentStarts = new HashSet<>();
         for (WeekEntry week : weeks.findByUserId(userId)) {
@@ -325,12 +347,20 @@ public class PlanService {
     }
 
     private double counted(DayEntry day) {
-        double elapsed = Math.max(0, day.getElapsedSeconds());
-        if (day.isRunning() && day.getRunningSince() != null) {
-            long gapMillis = Duration.between(day.getRunningSince(), Instant.now()).toMillis();
-            elapsed = ClockMath.advance(elapsed, true, gapMillis, day.getTargetSeconds()).elapsed();
+        return counted(day.getElapsedSeconds(), day.getKeptSeconds(), day.getTargetSeconds(), day.isRunning(), day.getRunningSince());
+    }
+
+    private double counted(SubjectDay day) {
+        return counted(day.getElapsedSeconds(), day.getKeptSeconds(), day.getTargetSeconds(), day.isRunning(), day.getRunningSince());
+    }
+
+    private double counted(double elapsedSeconds, double keptSeconds, double targetSeconds, boolean running, Instant runningSince) {
+        double elapsed = Math.max(0, elapsedSeconds);
+        if (running && runningSince != null) {
+            long gapMillis = Duration.between(runningSince, Instant.now()).toMillis();
+            elapsed = ClockMath.advance(elapsed, true, gapMillis, targetSeconds).elapsed();
         }
-        return ClockMath.credited(elapsed, day.getKeptSeconds(), day.getTargetSeconds());
+        return ClockMath.credited(elapsed, keptSeconds, targetSeconds);
     }
 
     private void addStudied(Map<String, Double> totals, String theme, double seconds) {
@@ -349,6 +379,19 @@ public class PlanService {
             }
             found.computeIfAbsent(key(label), ignored -> new ArrayList<>())
                     .add("Week " + day.getWeekNumber() + " · " + NAMES[day.getDayIndex()]);
+        }
+        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
+            String label = clean(subject.getSubject());
+            if (label.isEmpty()) {
+                continue;
+            }
+            for (SubjectDay day : subjectDays.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, subject.getWeekNumber())) {
+                if (day.getDayIndex() < 0 || day.getDayIndex() >= NAMES.length) {
+                    continue;
+                }
+                found.computeIfAbsent(key(label), ignored -> new ArrayList<>())
+                        .add("Week " + subject.getWeekNumber() + " · " + NAMES[day.getDayIndex()] + " · parallel");
+            }
         }
         return found;
     }

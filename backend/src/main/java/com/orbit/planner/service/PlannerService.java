@@ -9,6 +9,7 @@ import com.orbit.planner.api.ApiTypes.DetailView;
 import com.orbit.planner.api.ApiTypes.HistoryDayView;
 import com.orbit.planner.api.ApiTypes.HistoryDetailView;
 import com.orbit.planner.api.ApiTypes.HistoryWeekView;
+import com.orbit.planner.api.ApiTypes.WeekSubjectView;
 import com.orbit.planner.api.ApiTypes.WeekView;
 import com.orbit.planner.model.Achievement;
 import com.orbit.planner.model.DayDetail;
@@ -53,11 +54,12 @@ public class PlannerService {
     private final HistoryDayRepository historyDays;
     private final AchievementRepository achievements;
     private final CurrentAccount accounts;
+    private final SubjectService subjects;
     private final ZoneId zone;
 
     public PlannerService(WeekRepository weeks, DayRepository days, DetailRepository details,
                           HistoryWeekRepository historyWeeks, HistoryDayRepository historyDays,
-                          AchievementRepository achievements, CurrentAccount accounts,
+                          AchievementRepository achievements, CurrentAccount accounts, SubjectService subjects,
                           @Value("${orbit.zone:Europe/Paris}") String zoneId) {
         this.weeks = weeks;
         this.days = days;
@@ -66,6 +68,7 @@ public class PlannerService {
         this.historyDays = historyDays;
         this.achievements = achievements;
         this.accounts = accounts;
+        this.subjects = subjects;
         ZoneId resolved;
         try {
             resolved = ZoneId.of(zoneId);
@@ -138,6 +141,7 @@ public class PlannerService {
         for (Long id : runningIds) {
             advanceRunning(id);
         }
+        subjects.tick();
     }
 
     @Scheduled(fixedDelay = 60000, initialDelay = 15000)
@@ -211,6 +215,10 @@ public class PlannerService {
             list.add(toWeek(loadWeek(number)));
         }
         return new BoardView(Instant.now(), list);
+    }
+
+    public WeekView week(int number) {
+        return toWeek(loadWeek(number));
     }
 
     public synchronized WeekView updateWeek(int number, LocalDate startDate, LocalDate endDate, String program) {
@@ -478,12 +486,14 @@ public class PlannerService {
                     (int) details.countByUserIdAndWeekNumberAndDayIndex(week.getUserId(), week.getWeekNumber(), dayIndex)
             ));
         }
+        WeekSubjectView subject = subjects.view(week.getUserId(), week.getWeekNumber(), week.getStartDate());
         return new WeekView(
                 week.getWeekNumber(),
                 week.getStartDate(),
                 week.getEndDate(),
                 text(week.getProgram()),
-                list
+                list,
+                subject
         );
     }
 
@@ -569,7 +579,12 @@ public class PlannerService {
         stored.setUserId(week.getUserId());
         stored.setStartDate(week.getStartDate());
         stored.setEndDate(week.getEndDate());
-        stored.setProgram(text(week.getProgram()));
+        String program = text(week.getProgram());
+        String extra = subjects.name(week.getUserId(), week.getWeekNumber());
+        if (!extra.isEmpty()) {
+            program = program.isEmpty() ? extra : program + " · " + extra;
+        }
+        stored.setProgram(program);
         if (stored.getWeekNumber() <= 0) {
             stored.setWeekNumber(week.getWeekNumber());
         }
@@ -674,6 +689,7 @@ public class PlannerService {
             detail.setWeekNumber(to);
             details.save(detail);
         }
+        subjects.moveSlot(userId, from, to);
     }
 
     private void retitleAchievements(Long userId, int from, int to, LocalDate weekStart) {
@@ -725,6 +741,7 @@ public class PlannerService {
     }
 
     private void deleteSlot(Long userId, int weekNumber) {
+        subjects.archiveSlot(userId, weekNumber);
         details.deleteAll(details.findByUserIdAndWeekNumber(userId, weekNumber));
         days.deleteAll(days.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, weekNumber));
         weeks.findByUserIdAndWeekNumber(userId, weekNumber).ifPresent(weeks::delete);

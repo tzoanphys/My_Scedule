@@ -63,12 +63,35 @@ public final class ApiTypes {
     ) {
     }
 
+    public record WeekSubjectView(String name, List<BoardDay> days) {
+    }
+
     public record WeekView(
             int number,
             LocalDate startDate,
             LocalDate endDate,
             String program,
-            List<BoardDay> days
+            List<BoardDay> days,
+            WeekSubjectView subject
+    ) {
+    }
+
+    public record SubjectWrite(String subject) {
+    }
+
+    public record SubjectDayView(
+            int weekNumber,
+            int dayIndex,
+            String dayName,
+            LocalDate date,
+            String subject,
+            double targetSeconds,
+            double elapsedSeconds,
+            double keptSeconds,
+            boolean running,
+            Instant runningSince,
+            boolean completed,
+            Instant serverNow
     ) {
     }
 
