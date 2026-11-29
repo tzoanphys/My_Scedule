@@ -168,6 +168,7 @@ export default function Board({ username }) {
   const [subjectWeek, setSubjectWeek] = useState(0);
   const [subjectName, setSubjectName] = useState("");
   const [subjectMode, setSubjectMode] = useState("add");
+  const [parallelOpen, setParallelOpen] = useState({});
   const chosePage = useRef(localStorage.getItem("orbit-page") != null);
   const programTimers = useRef({});
   const printRequest = useRef(0);
@@ -390,6 +391,7 @@ export default function Board({ username }) {
         : await api.addSubject(week.number, name);
       applySavedWeek(saved);
       setSubjectWeek(0);
+      setParallelOpen((prev) => ({ ...prev, [saved.number]: true }));
       setStatus("Saved on this computer.");
     } catch (err) {
       setStatus(err.message || "Could not save that subject.");
@@ -424,13 +426,8 @@ export default function Board({ username }) {
 
   const today = todayISO();
 
-  function subjectContinue(week, day) {
-    const days = (week.subject && week.subject.days) || [];
-    const todayDay = days.find((item) => item.date === day);
-    if (todayDay) return `/subject/${week.number}/${todayDay.dayIndex}`;
-    const open = days.find((item) => !item.completed);
-    const index = open ? open.dayIndex : 0;
-    return `/subject/${week.number}/${index}`;
+  function toggleParallel(number) {
+    setParallelOpen((prev) => ({ ...prev, [number]: !prev[number] }));
   }
 
   const onPage = [...weeks]
@@ -501,13 +498,15 @@ export default function Board({ username }) {
                   </form>
                 ) : week.subject && week.subject.name ? (
                   <div className="subject-set">
-                    <Link
-                      className="subject-btn is-set"
-                      to={subjectContinue(week, today)}
-                      aria-label={`Continue ${week.subject.name}`}
+                    <button
+                      type="button"
+                      className={`subject-btn is-set${parallelOpen[week.number] ? " is-open" : ""}`}
+                      aria-expanded={Boolean(parallelOpen[week.number])}
+                      aria-label={parallelOpen[week.number] ? `Hide ${week.subject.name}` : `Show ${week.subject.name}`}
+                      onClick={() => toggleParallel(week.number)}
                     >
                       {week.subject.name}
-                    </Link>
+                    </button>
                     <button type="button" className="subject-text" onClick={() => openSubject(week, "rename")}>Rename</button>
                     <button type="button" className="subject-text" onClick={() => removeSubject(week)}>Remove</button>
                   </div>
@@ -545,7 +544,7 @@ export default function Board({ username }) {
                   />
                 ))}
               </div>
-              {week.subject && week.subject.name && (
+              {week.subject && week.subject.name && parallelOpen[week.number] && (
                 <div className="parallel">
                   <p className="parallel-label">
                     <span>{week.subject.name}</span>
