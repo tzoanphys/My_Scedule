@@ -1132,8 +1132,14 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .7; }
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.category-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .category-bar {
   display: block;
+  flex: 1;
   height: 6px;
   border-radius: 99px;
   background: #2a2038;
@@ -1143,8 +1149,21 @@ textarea::placeholder, input::placeholder { color: var(--muted); opacity: .7; }
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--teal), var(--gold));
+  background: linear-gradient(90deg, #0c6f68, #9af3e8);
 }
+.category-bar.is-gold i { background: #f4e4a6; }
+.category-bar.is-pink i,
+.category-bar.is-done i { background: #e23d78; }
+.category-goal {
+  flex: none;
+  min-width: 4.2rem;
+  text-align: right;
+  font-family: var(--font-display);
+  font-size: .78rem;
+  letter-spacing: .08em;
+  color: var(--muted);
+}
+.category-goal.is-done { color: #e23d78; }
 .category-pick {
   display: flex;
   flex-direction: column;

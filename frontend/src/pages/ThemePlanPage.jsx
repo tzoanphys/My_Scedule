@@ -11,6 +11,14 @@ function cycleStage(seconds) {
   return { tone: "teal", fill: hours / 100, center: "100", done: false };
 }
 
+function categoryStage(seconds) {
+  const hours = Math.max(0, (Number(seconds) || 0) / 3600);
+  if (hours >= 1000) return { tone: "pink", fill: 1, goal: "Succeed", done: true };
+  if (hours >= 300) return { tone: "pink", fill: (hours - 300) / 700, goal: "1000", done: false };
+  if (hours >= 100) return { tone: "gold", fill: (hours - 100) / 200, goal: "300", done: false };
+  return { tone: "teal", fill: hours / 100, goal: "100", done: false };
+}
+
 function HourCycle({ seconds }) {
   const stage = cycleStage(seconds);
   const radius = 58;
@@ -540,7 +548,6 @@ export default function ThemePlanPage() {
   const categories = theme.categories || [];
   const passed = rows.filter((item) => item.done).length;
   const waiting = rows.length - passed;
-  const studied = Number(theme.studiedSeconds) || 0;
 
   return (
     <main className="archive theme-page">
@@ -629,19 +636,28 @@ export default function ThemePlanPage() {
         <section className="category-panel" aria-label="Time spent in each category">
           <ul className="category-time">
             {categories.map((item) => {
-              const share = studied > 0 ? Math.max(0, Math.min(1, (Number(item.studiedSeconds) || 0) / studied)) : 0;
+              const stage = categoryStage(item.studiedSeconds);
+              const width = Math.max(0, Math.min(1, stage.fill)) * 100;
+              const spoken = stage.done
+                ? `${item.name}: 1000 hours reached. Succeed.`
+                : `${item.name}: ${formatStudied(item.studiedSeconds)} of ${stage.goal} hours`;
               return (
                 <li key={item.id}>
                   <div>
                     <span>{item.name}</span>
                     <strong>{formatStudied(item.studiedSeconds)}</strong>
                   </div>
-                  <span className="category-bar" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>
+                  <div className="category-meter">
+                    <span className={`category-bar is-${stage.tone}${stage.done ? " is-done" : ""}`} role="img" aria-label={spoken}>
+                      <i style={{ width: `${width}%` }} />
+                    </span>
+                    <span className={`category-goal${stage.done ? " is-done" : ""}`}>{stage.goal}</span>
+                  </div>
                 </li>
               );
             })}
           </ul>
-          <p className="hint">These hours already sit inside the {theme.theme} total. A day with no category still counts on {theme.theme}.</p>
+          <p className="hint">Each bar fills to 100 hours, then 300, then 1000. These hours already sit inside the {theme.theme} total.</p>
         </section>
       )}
       {error && <p className="banner" role="alert">{error}</p>}
