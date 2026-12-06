@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, saveDayKeepalive } from "../api.js";
+import { CategorySelect, keepCategory, useThemeCatalog } from "../categories.jsx";
 import { playHourChime } from "../chime.js";
 import { DAYS, dayTarget, formatClock, formatDay, formatSpoken, formatStudied, liveElapsed, studyShare, TONES } from "../time.js";
 import { useSignOut } from "../session.js";
@@ -15,9 +16,11 @@ function mergeDay(prev, saved, keepText) {
     }
     return item;
   });
+  const keepTheme = keepText || activeId === "theme" || activeId === "category";
   return {
     ...saved,
-    theme: (keepText || activeId === "theme") ? prev.theme : saved.theme,
+    theme: keepTheme ? prev.theme : saved.theme,
+    category: keepTheme ? (prev.category || "") : (saved.category || ""),
     notes: (keepText || activeId === "notes") ? prev.notes : saved.notes,
     details,
   };
@@ -41,6 +44,9 @@ export default function DayPage() {
   const [goalDraft, setGoalDraft] = useState(null);
   const [cue, setCue] = useState(false);
 
+  const themes = useThemeCatalog();
+  const themesRef = useRef(themes);
+  themesRef.current = themes;
   const dayRef = useRef(null);
   const dirtyRef = useRef(false);
   const saveTimer = useRef(null);
@@ -82,6 +88,7 @@ export default function DayPage() {
       saveDayKeepalive(week, index, {
         theme: current.theme ?? "",
         notes: current.notes ?? "",
+        category: current.category ?? "",
       });
     };
   }, [week, index]);
@@ -181,6 +188,7 @@ export default function DayPage() {
         const saved = await api.updateDay(requestedWeek, requestedIndex, {
           theme: current.theme ?? "",
           notes: current.notes ?? "",
+          category: current.category ?? "",
         });
         if (sent !== versionRef.current) return;
         dirtyRef.current = false;
@@ -193,6 +201,14 @@ export default function DayPage() {
       }
     }, 450);
   }
+
+  useEffect(() => {
+    if (themes == null || !dayRef.current) return;
+    const current = dayRef.current;
+    const fit = keepCategory(themes, current.theme, current.category);
+    if (fit === (current.category || "")) return;
+    patchText({ category: fit });
+  }, [themes, day?.theme]);
 
   function patchText(partial) {
     versionRef.current += 1;
@@ -540,7 +556,16 @@ export default function DayPage() {
               maxLength={4000}
               placeholder="Today's theme"
               value={day.theme || ""}
-              onChange={(event) => patchText({ theme: event.target.value })}
+              onChange={(event) => {
+                const theme = event.target.value;
+                patchText({ theme, category: keepCategory(themesRef.current, theme, day.category) });
+              }}
+            />
+            <CategorySelect
+              theme={day.theme}
+              category={day.category}
+              themes={themes}
+              onChange={(category) => patchText({ category })}
             />
           </section>
           <section className="box notes-box">

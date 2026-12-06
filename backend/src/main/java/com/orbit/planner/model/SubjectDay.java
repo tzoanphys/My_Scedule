@@ -29,6 +29,12 @@ public class SubjectDay {
     @Column(name = "day_index", nullable = false)
     private int dayIndex;
 
+    @Column(nullable = false, length = 4000)
+    private String theme = "";
+
+    @Column(nullable = false, length = 80)
+    private String category = "";
+
     @Column(name = "elapsed_seconds", nullable = false)
     private double elapsedSeconds;
 
@@ -73,6 +79,22 @@ public class SubjectDay {
 
     public void setDayIndex(int dayIndex) {
         this.dayIndex = dayIndex;
+    }
+
+    public String getTheme() {
+        return theme == null ? "" : theme;
+    }
+
+    public void setTheme(String theme) {
+        this.theme = theme == null ? "" : theme;
+    }
+
+    public String getCategory() {
+        return category == null ? "" : category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category == null ? "" : category;
     }
 
     public double getElapsedSeconds() {

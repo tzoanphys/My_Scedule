@@ -1,5 +1,6 @@
 package com.orbit.planner.web;
 
+import com.orbit.planner.api.ApiTypes.CategoryWrite;
 import com.orbit.planner.api.ApiTypes.CheckpointCreate;
 import com.orbit.planner.api.ApiTypes.CheckpointUpdate;
 import com.orbit.planner.api.ApiTypes.PlanThemeView;
@@ -48,7 +49,20 @@ public class PlanController {
 
     @PostMapping("/study")
     public PlanThemeView logStudy(@RequestBody StudyLog body) {
-        return plans.logStudy(body == null ? null : body.theme(), body == null ? null : body.seconds());
+        return plans.logStudy(
+                body == null ? null : body.theme(),
+                body == null ? null : body.seconds(),
+                body == null ? null : body.category());
+    }
+
+    @PostMapping("/categories")
+    public PlanThemeView addCategory(@RequestBody CategoryWrite body) {
+        return plans.addCategory(body == null ? null : body.theme(), body == null ? null : body.name());
+    }
+
+    @DeleteMapping("/categories/{id}")
+    public PlanThemeView deleteCategory(@PathVariable long id) {
+        return plans.deleteCategory(id);
     }
 
     @PostMapping("/checkpoints")

@@ -55,12 +55,13 @@ public class PlannerService {
     private final AchievementRepository achievements;
     private final CurrentAccount accounts;
     private final SubjectService subjects;
+    private final CategoryService categories;
     private final ZoneId zone;
 
     public PlannerService(WeekRepository weeks, DayRepository days, DetailRepository details,
                           HistoryWeekRepository historyWeeks, HistoryDayRepository historyDays,
                           AchievementRepository achievements, CurrentAccount accounts, SubjectService subjects,
-                          @Value("${orbit.zone:Europe/Paris}") String zoneId) {
+                          CategoryService categories, @Value("${orbit.zone:Europe/Paris}") String zoneId) {
         this.weeks = weeks;
         this.days = days;
         this.details = details;
@@ -69,6 +70,7 @@ public class PlannerService {
         this.achievements = achievements;
         this.accounts = accounts;
         this.subjects = subjects;
+        this.categories = categories;
         ZoneId resolved;
         try {
             resolved = ZoneId.of(zoneId);
@@ -191,6 +193,7 @@ public class PlannerService {
                         day.getDayName(),
                         day.getDate(),
                         text(day.getTheme()),
+                        text(day.getCategory()),
                         text(day.getNotes()),
                         day.isCompleted(),
                         unpackDetails(day.getDetailsSnapshot()),
@@ -243,13 +246,17 @@ public class PlannerService {
         return toDay(load(week, day));
     }
 
-    public synchronized DayView updateDay(int week, int day, String theme, String notes) {
+    public synchronized DayView updateDay(int week, int day, String theme, String notes, String category) {
         DayEntry entry = load(week, day);
         if (theme != null) {
             entry.setTheme(limit(theme, 4000, "Theme"));
         }
         if (notes != null) {
             entry.setNotes(limit(notes, 8000, "Notes"));
+        }
+        if (category != null || theme != null) {
+            String raw = category != null ? category : entry.getCategory();
+            entry.setCategory(categories.accepted(entry.getUserId(), entry.getTheme(), raw));
         }
         saveDay(entry);
         return toDay(entry);
@@ -478,6 +485,7 @@ public class PlannerService {
                     NAMES[entry.getDayIndex()],
                     dateFor(week, dayIndex),
                     text(entry.getTheme()),
+                    text(entry.getCategory()),
                     entry.getTargetSeconds(),
                     entry.getElapsedSeconds(),
                     entry.isRunning(),
@@ -511,6 +519,7 @@ public class PlannerService {
                 dateFor(week, entry.getDayIndex()),
                 text(week.getProgram()),
                 text(entry.getTheme()),
+                text(entry.getCategory()),
                 text(entry.getNotes()),
                 entry.getTargetSeconds(),
                 entry.getElapsedSeconds(),
@@ -600,6 +609,7 @@ public class PlannerService {
             day.setDayName(NAMES[entry.getDayIndex()]);
             day.setDate(week.getStartDate().plusDays(entry.getDayIndex()));
             day.setTheme(text(entry.getTheme()));
+            day.setCategory(text(entry.getCategory()));
             day.setNotes(text(entry.getNotes()));
             day.setCompleted(entry.isCompleted());
             day.setElapsedSeconds(Math.max(0, entry.getElapsedSeconds()) + Math.max(0, entry.getKeptSeconds()));

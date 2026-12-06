@@ -48,7 +48,7 @@ export default function HistoryPage() {
                   <strong>{day.dayName}</strong>
                   {formatDay(day.date) && <span>- {formatDay(day.date)}</span>}
                 </p>
-                {day.theme && <em>{day.theme}</em>}
+                {day.theme && <em>{day.theme}{day.category ? ` · ${day.category}` : ""}</em>}
                 {(day.details || []).length > 0 && (
                   <ul className="history-details">
                     {day.details.map((detail, index) => (

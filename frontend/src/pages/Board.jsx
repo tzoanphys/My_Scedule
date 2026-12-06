@@ -62,7 +62,7 @@ function PrintSchedule({ weeks, sheet }) {
                       <h3>{day.dayName}</h3>
                       <div className="print-theme-box">
                         <div className="print-label"><span>Theme</span><i aria-hidden="true" /></div>
-                        {day.theme ? <p>{day.theme}</p> : null}
+                        {day.theme ? <p>{day.theme}{day.category ? ` · ${day.category}` : ""}</p> : null}
                       </div>
                       <div className="print-notes-box">
                         {notes ? <p>{notes}</p> : null}
@@ -111,7 +111,10 @@ function DayCard({ day, to, today, now, skew, tone }) {
       </div>
       <div className="box">
         <span className="box-label">Theme</span>
-        <p className={day.theme ? "preview" : "preview empty"}>{day.theme || "Open to set the theme"}</p>
+        <p className={day.theme ? "preview" : "preview empty"}>
+          {day.theme || "Open to set the theme"}
+          {day.category ? <span className="day-category">{day.category}</span> : null}
+        </p>
       </div>
       <StudyBar elapsed={elapsed} target={target} />
       {day.detailCount > 0 && (
@@ -244,7 +247,7 @@ export default function Board({ username }) {
         ...((week.subject && week.subject.days) || []).map((day) => ({
           day,
           key: `subject-${week.number}-${day.dayIndex}`,
-          label: week.subject.name || day.dayName,
+          label: day.theme || day.dayName,
         })),
       ];
       for (const track of tracks) {
@@ -486,7 +489,7 @@ export default function Board({ username }) {
                       id={`week-${week.number}-subject`}
                       value={subjectName}
                       maxLength={500}
-                      placeholder="Subject, for example Physique"
+                      placeholder="Name this row, for example Preparation for interview"
                       aria-label={`Subject for week ${week.number}`}
                       onChange={(event) => setSubjectName(event.target.value)}
                       autoFocus
@@ -548,7 +551,7 @@ export default function Board({ username }) {
                 <div className="parallel">
                   <p className="parallel-label">
                     <span>{week.subject.name}</span>
-                    <em>Parallel · each day starts at 3 hours. Open a day to change it. This time counts on the plan.</em>
+                    <em>Each day has its own subject. Open a day to name it. Hours count on that subject in the plan.</em>
                   </p>
                   <div className="days">
                     {(week.subject.days || []).map((day) => (

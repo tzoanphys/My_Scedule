@@ -42,7 +42,12 @@ export const api = {
   addTheme: (theme) => request("/api/plans/themes", { method: "POST", body: JSON.stringify({ theme }) }),
   renameTheme: (from, to) => request("/api/plans/rename", { method: "PUT", body: JSON.stringify({ from, to }) }),
   savePlan: (theme, plan) => request("/api/plans", { method: "PUT", body: JSON.stringify({ theme, plan }) }),
-  logStudy: (theme, seconds) => request("/api/plans/study", { method: "POST", body: JSON.stringify({ theme, seconds }) }),
+  logStudy: (theme, seconds, category) => request("/api/plans/study", {
+    method: "POST",
+    body: JSON.stringify({ theme, seconds, category: category || "" }),
+  }),
+  addCategory: (theme, name) => request("/api/plans/categories", { method: "POST", body: JSON.stringify({ theme, name }) }),
+  deleteCategory: (id) => request(`/api/plans/categories/${id}`, { method: "DELETE" }),
   addCheckpoint: (theme, text, date) => request("/api/plans/checkpoints", { method: "POST", body: JSON.stringify({ theme, text, date }) }),
   updateCheckpoint: (id, body) => request(`/api/plans/checkpoints/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteCheckpoint: (id) => request(`/api/plans/checkpoints/${id}`, { method: "DELETE" }),
@@ -51,6 +56,7 @@ export const api = {
   renameSubject: (week, subject) => request(`/api/weeks/${week}/subject`, { method: "PUT", body: JSON.stringify({ subject }) }),
   removeSubject: (week) => request(`/api/weeks/${week}/subject`, { method: "DELETE" }),
   subjectDay: (week, day) => request(`/api/weeks/${week}/subject/days/${day}`),
+  updateSubjectDay: (week, day, body) => request(`/api/weeks/${week}/subject/days/${day}`, { method: "PUT", body: JSON.stringify(body) }),
   subjectTimer: (week, day, action) => request(`/api/weeks/${week}/subject/days/${day}/timer/${action}`, { method: "POST", body: "{}" }),
   subjectElapsed: (week, day, elapsedSeconds) => request(`/api/weeks/${week}/subject/days/${day}/timer/elapsed`, {
     method: "POST",

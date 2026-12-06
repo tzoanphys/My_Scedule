@@ -11,7 +11,7 @@ public final class ApiTypes {
     public record WeekUpdate(LocalDate startDate, LocalDate endDate, String program) {
     }
 
-    public record DayUpdate(String theme, String notes) {
+    public record DayUpdate(String theme, String notes, String category) {
     }
 
     public record DetailCreate(String text) {
@@ -36,6 +36,7 @@ public final class ApiTypes {
             LocalDate date,
             String weekProgram,
             String theme,
+            String category,
             String notes,
             double targetSeconds,
             double elapsedSeconds,
@@ -54,6 +55,7 @@ public final class ApiTypes {
             String dayName,
             LocalDate date,
             String theme,
+            String category,
             double targetSeconds,
             double elapsedSeconds,
             boolean running,
@@ -85,6 +87,8 @@ public final class ApiTypes {
             String dayName,
             LocalDate date,
             String subject,
+            String theme,
+            String category,
             double targetSeconds,
             double elapsedSeconds,
             double keptSeconds,
@@ -116,6 +120,7 @@ public final class ApiTypes {
             String dayName,
             LocalDate date,
             String theme,
+            String category,
             String notes,
             boolean completed,
             List<HistoryDetailView> details,
@@ -129,7 +134,10 @@ public final class ApiTypes {
     public record ThemeRename(String from, String to) {
     }
 
-    public record StudyLog(String theme, Double seconds) {
+    public record StudyLog(String theme, Double seconds, String category) {
+    }
+
+    public record CategoryWrite(String theme, String name) {
     }
 
     public record CheckpointCreate(String theme, String text, String date) {
@@ -141,6 +149,9 @@ public final class ApiTypes {
     public record PlanCheckpointView(long id, String text, boolean done, int sortOrder, LocalDate date) {
     }
 
+    public record CategoryView(long id, String name, double studiedSeconds) {
+    }
+
     public record PlanThemeView(
             String theme,
             String plan,
@@ -148,7 +159,8 @@ public final class ApiTypes {
             int openCount,
             double studiedSeconds,
             List<String> days,
-            List<PlanCheckpointView> checkpoints
+            List<PlanCheckpointView> checkpoints,
+            List<CategoryView> categories
     ) {
     }
 

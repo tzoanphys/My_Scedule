@@ -86,6 +86,9 @@ export default function PlanPage() {
                 <strong>{theme.theme}</strong>
                 <span>{formatStudied(theme.studiedSeconds)} studied</span>
                 <span>{progress(theme)}</span>
+                {(theme.categories || []).length > 0 && (
+                  <span>{theme.categories.map((item) => item.name).join(" · ")}</span>
+                )}
               </Link>
             </li>
           ))}

@@ -86,6 +86,15 @@ public class PlannerController {
         return subjects.day(week, day);
     }
 
+    @PutMapping("/weeks/{week}/subject/days/{day}")
+    public SubjectDayView updateSubjectDay(@PathVariable int week, @PathVariable int day, @RequestBody(required = false) DayUpdate body) {
+        return subjects.updateTheme(
+                week,
+                day,
+                body == null ? null : body.theme(),
+                body == null ? null : body.category());
+    }
+
     @PostMapping("/weeks/{week}/subject/days/{day}/timer/{action}")
     public SubjectDayView subjectTimer(@PathVariable int week, @PathVariable int day, @PathVariable String action,
                                        @RequestBody(required = false) ElapsedRequest body) {
@@ -117,7 +126,7 @@ public class PlannerController {
 
     @PutMapping("/days/{week}/{day}")
     public DayView updateDay(@PathVariable int week, @PathVariable int day, @RequestBody DayUpdate body) {
-        return planner.updateDay(week, day, body.theme(), body.notes());
+        return planner.updateDay(week, day, body.theme(), body.notes(), body.category());
     }
 
     @PostMapping("/days/{week}/{day}/timer/{action}")

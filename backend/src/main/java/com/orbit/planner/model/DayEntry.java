@@ -32,6 +32,9 @@ public class DayEntry {
     @Column(length = 4000)
     private String theme = "";
 
+    @Column(nullable = false, length = 80)
+    private String category = "";
+
     @Column(length = 8000)
     private String notes = "";
 
@@ -81,6 +84,14 @@ public class DayEntry {
 
     public void setTheme(String theme) {
         this.theme = theme;
+    }
+
+    public String getCategory() {
+        return category == null ? "" : category;
+    }
+
+    public void setCategory(String category) {
+        this.category = category == null ? "" : category;
     }
 
     public String getNotes() {

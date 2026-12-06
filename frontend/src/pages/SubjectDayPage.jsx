@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api.js";
+import { CategorySelect, keepCategory, useThemeCatalog } from "../categories.jsx";
 import { playHourChime } from "../chime.js";
 import { DAYS, dayTarget, formatClock, formatDay, formatSpoken, formatStudied, liveElapsed, studyShare } from "../time.js";
 import { themePath } from "./PlanPage.jsx";
@@ -29,7 +30,18 @@ export default function SubjectDayPage() {
   const goalDraftRef = useRef(null);
   const clockGen = useRef(0);
   const pullRef = useRef(() => {});
+  const themes = useThemeCatalog();
+  const themesRef = useRef(themes);
+  themesRef.current = themes;
   const dayRef = useRef(null);
+  const themeDirty = useRef(false);
+  const themeTimer = useRef(null);
+  const themeVersion = useRef(0);
+
+  function withTheme(saved) {
+    if (!themeDirty.current || !dayRef.current) return saved;
+    return { ...saved, theme: dayRef.current.theme, category: dayRef.current.category || "" };
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -122,8 +134,9 @@ export default function SubjectDayPage() {
       .then((saved) => {
         if (saved.running && !saved.completed) finishRef.current = false;
         if (!mounted.current || gen !== clockGen.current) return;
-        setDay(saved);
-        dayRef.current = saved;
+        const next = withTheme(saved);
+        setDay(next);
+        dayRef.current = next;
       })
       .catch(() => { finishRef.current = false; });
     return () => clearTimeout(hide);
@@ -132,10 +145,52 @@ export default function SubjectDayPage() {
   function acceptClock(gen, saved) {
     if (gen !== clockGen.current) return;
     clockGen.current += 1;
-    setDay(saved);
-    dayRef.current = saved;
+    const next = withTheme(saved);
+    setDay(next);
+    dayRef.current = next;
     setStatus("Saved on this computer.");
   }
+
+  function patchSubject(partial) {
+    themeDirty.current = true;
+    const version = ++themeVersion.current;
+    setDay((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...partial };
+      dayRef.current = next;
+      return next;
+    });
+    setStatus("Saving…");
+    clearTimeout(themeTimer.current);
+    const requestedWeek = week;
+    const requestedIndex = index;
+    themeTimer.current = setTimeout(async () => {
+      const current = dayRef.current;
+      try {
+        const saved = await api.updateSubjectDay(requestedWeek, requestedIndex, {
+          theme: current.theme ?? "",
+          category: current.category ?? "",
+        });
+        if (version !== themeVersion.current) return;
+        themeDirty.current = false;
+        if (!mounted.current) return;
+        setDay(saved);
+        dayRef.current = saved;
+        setStatus("Saved on this computer.");
+      } catch (err) {
+        if (!mounted.current || version !== themeVersion.current) return;
+        setStatus(err.message || "Could not save.");
+      }
+    }, 450);
+  }
+
+  useEffect(() => {
+    if (themes == null || !dayRef.current) return;
+    const current = dayRef.current;
+    const fit = keepCategory(themes, current.theme, current.category);
+    if (fit === (current.category || "")) return;
+    patchSubject({ category: fit });
+  }, [themes, day?.theme]);
 
   async function runTimer(action) {
     const gen = ++clockGen.current;
@@ -245,7 +300,7 @@ export default function SubjectDayPage() {
   }
 
   function resetTimer() {
-    const name = day && day.subject ? day.subject : "this subject";
+    const name = day && day.theme && day.theme.trim() ? day.theme.trim() : "this subject";
     if (!window.confirm(`Reset the countdown on this day? The timer stops. Minutes already studied stay on ${name} in the plan.`)) return;
     runTimer("reset");
   }
@@ -256,8 +311,9 @@ export default function SubjectDayPage() {
     api.subjectTimer(week, index, "sync")
       .then((saved) => {
         if (!mounted.current || gen !== clockGen.current) return;
-        setDay(saved);
-        dayRef.current = saved;
+        const next = withTheme(saved);
+        setDay(next);
+        dayRef.current = next;
       })
       .catch(() => {});
   };
@@ -291,7 +347,7 @@ export default function SubjectDayPage() {
   const share = studyShare(elapsed, target);
   const goalHours = goalDraft ? goalDraft.hours : String(Math.floor(savedTarget / 3600));
   const goalMinutes = goalDraft ? goalDraft.minutes : String(Math.floor((savedTarget % 3600) / 60));
-  const subject = day.subject || "Subject";
+  const subject = (day.theme || "").trim() || "this subject";
 
   return (
     <div className="page-day subject-day-page">
@@ -304,7 +360,7 @@ export default function SubjectDayPage() {
       </div>
       <p className="eyebrow">Week {week} · Parallel subject</p>
       <h1>{day.dayName}</h1>
-      <p className="sub">{formatDay(day.date)} · {subject}</p>
+      <p className="sub">{formatDay(day.date)}{(day.theme || "").trim() ? ` · ${(day.theme || "").trim()}` : ""}</p>
 
       {day.completed && (
         <div className="complete-banner">
@@ -355,7 +411,7 @@ export default function SubjectDayPage() {
             )}
           </div>
           {error && <p className="banner" role="alert">{error}</p>}
-          <p className="hint">A new day on this subject starts at 3 hours. Change the goal below if this day needs a different length. Every minute counts on the {subject} plan.</p>
+          <p className="hint">A new day starts at 3 hours. Change the goal below if this day needs a different length. The minutes count on this day's subject in the plan.</p>
           <form
             className="adjust-row time-set"
             onSubmit={applyGoal}
@@ -399,10 +455,28 @@ export default function SubjectDayPage() {
 
         <div className="stack">
           <section className="box theme-box">
-            <p className="box-label">Subject</p>
-            <p className="subject-name">{subject}</p>
-            <p className="hint">Monday through Sunday share this subject. Each day keeps its own hours.</p>
-            <Link className="back" to={themePath(subject)}>Open the {subject} plan</Link>
+            <label className="box-label" htmlFor="theme">Subject</label>
+            <textarea
+              id="theme"
+              rows={2}
+              maxLength={4000}
+              placeholder="Today's subject, for example Coding"
+              value={day.theme || ""}
+              onChange={(event) => {
+                const theme = event.target.value;
+                patchSubject({ theme, category: keepCategory(themesRef.current, theme, day.category) });
+              }}
+            />
+            <CategorySelect
+              theme={day.theme}
+              category={day.category}
+              themes={themes}
+              onChange={(category) => patchSubject({ category })}
+            />
+            <p className="hint">Each day in this row can have its own subject. The hours count on that subject in the plan.</p>
+            {(day.theme || "").trim() && (
+              <Link className="back" to={themePath((day.theme || "").trim())}>Open the {(day.theme || "").trim()} plan</Link>
+            )}
           </section>
         </div>
       </div>

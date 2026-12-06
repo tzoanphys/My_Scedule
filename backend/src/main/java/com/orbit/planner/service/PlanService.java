@@ -1,8 +1,10 @@
 package com.orbit.planner.service;
 
 import com.orbit.planner.ClockMath;
+import com.orbit.planner.api.ApiTypes.CategoryView;
 import com.orbit.planner.api.ApiTypes.PlanCheckpointView;
 import com.orbit.planner.api.ApiTypes.PlanThemeView;
+import com.orbit.planner.model.ThemeCategory;
 import com.orbit.planner.model.Achievement;
 import com.orbit.planner.model.DayEntry;
 import com.orbit.planner.model.HistoryDay;
@@ -12,7 +14,6 @@ import com.orbit.planner.model.PlannerUser;
 import com.orbit.planner.model.SubjectDay;
 import com.orbit.planner.model.ThemePlan;
 import com.orbit.planner.model.WeekEntry;
-import com.orbit.planner.model.WeekSubject;
 import com.orbit.planner.repo.AchievementRepository;
 import com.orbit.planner.repo.DayRepository;
 import com.orbit.planner.repo.HistoryDayRepository;
@@ -21,7 +22,6 @@ import com.orbit.planner.repo.PlanCheckpointRepository;
 import com.orbit.planner.repo.SubjectDayRepository;
 import com.orbit.planner.repo.ThemePlanRepository;
 import com.orbit.planner.repo.WeekRepository;
-import com.orbit.planner.repo.WeekSubjectRepository;
 import com.orbit.planner.web.CurrentAccount;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,14 +54,14 @@ public class PlanService {
     private final HistoryWeekRepository historyWeeks;
     private final WeekRepository weeks;
     private final AchievementRepository achievements;
-    private final WeekSubjectRepository weekSubjects;
     private final SubjectDayRepository subjectDays;
+    private final CategoryService categories;
     private final CurrentAccount accounts;
 
     public PlanService(ThemePlanRepository plans, PlanCheckpointRepository checkpoints, DayRepository days,
                        HistoryDayRepository historyDays, HistoryWeekRepository historyWeeks, WeekRepository weeks,
-                       AchievementRepository achievements, WeekSubjectRepository weekSubjects,
-                       SubjectDayRepository subjectDays, CurrentAccount accounts) {
+                       AchievementRepository achievements, SubjectDayRepository subjectDays, CategoryService categories,
+                       CurrentAccount accounts) {
         this.plans = plans;
         this.checkpoints = checkpoints;
         this.days = days;
@@ -69,8 +69,8 @@ public class PlanService {
         this.historyWeeks = historyWeeks;
         this.weeks = weeks;
         this.achievements = achievements;
-        this.weekSubjects = weekSubjects;
         this.subjectDays = subjectDays;
+        this.categories = categories;
         this.accounts = accounts;
     }
 
@@ -112,6 +112,7 @@ public class PlanService {
             plan.setThemeKey(toKey);
             plan.setThemeLabel(toLabel);
         }
+        categories.retitleTheme(userId, fromKey, toKey);
         for (DayEntry day : days.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
             if (sameSubject(day.getTheme(), fromKey)) {
                 day.setTheme(toLabel);
@@ -127,9 +128,9 @@ public class PlanService {
                 achievement.setTheme(toLabel);
             }
         }
-        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
-            if (sameSubject(subject.getSubject(), fromKey)) {
-                subject.setSubject(toLabel);
+        for (SubjectDay day : subjectDays.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            if (sameSubject(day.getTheme(), fromKey)) {
+                day.setTheme(toLabel);
             }
         }
         plans.flush();
@@ -163,7 +164,7 @@ public class PlanService {
         return view(user.getId(), plan);
     }
 
-    public PlanThemeView logStudy(String theme, Double seconds) {
+    public PlanThemeView logStudy(String theme, Double seconds, String category) {
         PlannerUser user = accounts.require();
         if (seconds == null || !Double.isFinite(seconds) || seconds < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That study time is not a real duration.");
@@ -176,8 +177,35 @@ public class PlanService {
         if (whole > 0) {
             plan.setLoggedSeconds(plan.getLoggedSeconds() + whole);
             plans.save(plan);
+            String chosen = clean(category);
+            if (!chosen.isEmpty()) {
+                String accepted = categories.accepted(user.getId(), plan.getThemeLabel(), chosen);
+                if (accepted.isEmpty()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That category is not on this theme.");
+                }
+                categories.addLogged(user.getId(), plan.getThemeLabel(), accepted, whole);
+            }
         }
         return view(user.getId(), plan);
+    }
+
+    public PlanThemeView addCategory(String theme, String name) {
+        PlannerUser user = accounts.require();
+        String label = label(theme);
+        ThemePlan plan = ensure(user.getId(), label);
+        categories.add(user.getId(), key(label), name);
+        return view(user.getId(), plan);
+    }
+
+    public PlanThemeView deleteCategory(long id) {
+        PlannerUser user = accounts.require();
+        String themeKey = categories.remove(user.getId(), id);
+        ThemePlan plan = plans.findByUserIdAndThemeKey(user.getId(), themeKey).orElse(null);
+        if (plan != null) {
+            return view(user.getId(), plan);
+        }
+        String label = known(user.getId()).getOrDefault(themeKey, themeKey);
+        return view(user.getId(), label, null, places(user.getId()), studied(user.getId()));
     }
 
     public PlanThemeView addCheckpoint(String theme, String text, String date) {
@@ -254,6 +282,8 @@ public class PlanService {
         Map<String, String> names = known(userId);
         Map<String, List<String>> where = places(userId);
         Map<String, Double> studied = studied(userId);
+        Map<String, List<ThemeCategory>> grouped = categories.grouped(userId);
+        Map<String, Map<String, Double>> counted = categoryTime(userId);
         for (ThemePlan plan : plans.findByUserId(userId)) {
             names.putIfAbsent(plan.getThemeKey(), plan.getThemeLabel());
         }
@@ -262,7 +292,7 @@ public class PlanService {
         List<PlanThemeView> result = new ArrayList<>();
         for (String key : keys) {
             ThemePlan plan = plans.findByUserIdAndThemeKey(userId, key).orElse(null);
-            result.add(view(userId, names.get(key), plan, where, studied));
+            result.add(view(userId, names.get(key), plan, where, studied, grouped, counted));
         }
         return result;
     }
@@ -272,6 +302,11 @@ public class PlanService {
     }
 
     private PlanThemeView view(Long userId, String label, ThemePlan plan, Map<String, List<String>> where, Map<String, Double> studied) {
+        return view(userId, label, plan, where, studied, categories.grouped(userId), categoryTime(userId));
+    }
+
+    private PlanThemeView view(Long userId, String label, ThemePlan plan, Map<String, List<String>> where, Map<String, Double> studied,
+                               Map<String, List<ThemeCategory>> grouped, Map<String, Map<String, Double>> counted) {
         List<PlanCheckpointView> items = new ArrayList<>();
         if (plan != null && plan.getId() != null) {
             for (PlanCheckpoint checkpoint : checkpoints.findByPlanIdAndUserIdOrderBySortOrderAscIdAsc(plan.getId(), userId)) {
@@ -296,7 +331,26 @@ public class PlanService {
         }
         String text = plan == null || plan.getPlanText() == null ? "" : plan.getPlanText();
         double seconds = studied.getOrDefault(key(label), 0.0);
-        return new PlanThemeView(label, text, done, items.size() - done, seconds, where.getOrDefault(key(label), List.of()), items);
+        return new PlanThemeView(
+                label,
+                text,
+                done,
+                items.size() - done,
+                seconds,
+                where.getOrDefault(key(label), List.of()),
+                items,
+                categoryViews(label, grouped, counted));
+    }
+
+    private List<CategoryView> categoryViews(String label, Map<String, List<ThemeCategory>> grouped, Map<String, Map<String, Double>> counted) {
+        String themeKey = key(label);
+        Map<String, Double> bucket = counted.getOrDefault(themeKey, Map.of());
+        List<CategoryView> rows = new ArrayList<>();
+        for (ThemeCategory category : grouped.getOrDefault(themeKey, List.of())) {
+            double seconds = bucket.getOrDefault(category.getCategoryKey(), 0.0) + Math.max(0, category.getLoggedSeconds());
+            rows.add(new CategoryView(category.getId(), category.getCategoryLabel(), seconds));
+        }
+        return rows;
     }
 
     private Map<String, String> known(Long userId) {
@@ -307,8 +361,8 @@ public class PlanService {
         for (HistoryDay day : historyDays.findByUserId(userId)) {
             remember(names, day.getTheme());
         }
-        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
-            remember(names, subject.getSubject());
+        for (SubjectDay day : subjectDays.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            remember(names, day.getTheme());
         }
         return names;
     }
@@ -318,10 +372,8 @@ public class PlanService {
         for (DayEntry day : days.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
             addStudied(totals, day.getTheme(), counted(day));
         }
-        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
-            for (SubjectDay day : subjectDays.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, subject.getWeekNumber())) {
-                addStudied(totals, subject.getSubject(), counted(day));
-            }
+        for (SubjectDay day : subjectDays.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            addStudied(totals, day.getTheme(), counted(day));
         }
         HashSet<LocalDate> currentStarts = new HashSet<>();
         for (WeekEntry week : weeks.findByUserId(userId)) {
@@ -370,6 +422,44 @@ public class PlanService {
         }
     }
 
+    private Map<String, Map<String, Double>> categoryTime(Long userId) {
+        Map<String, Map<String, Double>> totals = new LinkedHashMap<>();
+        for (DayEntry day : days.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            addCategoryTime(totals, day.getTheme(), day.getCategory(), counted(day));
+        }
+        for (SubjectDay day : subjectDays.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            addCategoryTime(totals, day.getTheme(), day.getCategory(), counted(day));
+        }
+        HashSet<LocalDate> currentStarts = new HashSet<>();
+        for (WeekEntry week : weeks.findByUserId(userId)) {
+            if (week.getStartDate() != null) {
+                currentStarts.add(week.getStartDate());
+            }
+        }
+        Map<Long, LocalDate> archivedStarts = new HashMap<>();
+        for (HistoryWeek week : historyWeeks.findByUserIdOrderByStartDateAsc(userId)) {
+            archivedStarts.put(week.getId(), week.getStartDate());
+        }
+        for (HistoryDay day : historyDays.findByUserId(userId)) {
+            LocalDate start = archivedStarts.get(day.getHistoryWeekId());
+            if (start != null && currentStarts.contains(start)) {
+                continue;
+            }
+            addCategoryTime(totals, day.getTheme(), day.getCategory(), Math.max(0, day.getElapsedSeconds()));
+        }
+        return totals;
+    }
+
+    private void addCategoryTime(Map<String, Map<String, Double>> totals, String theme, String category, double seconds) {
+        String themeLabel = clean(theme);
+        String categoryLabel = clean(category);
+        if (themeLabel.isEmpty() || categoryLabel.isEmpty() || seconds <= 0) {
+            return;
+        }
+        totals.computeIfAbsent(key(themeLabel), ignored -> new LinkedHashMap<>())
+                .merge(key(categoryLabel), seconds, Double::sum);
+    }
+
     private Map<String, List<String>> places(Long userId) {
         Map<String, List<String>> found = new LinkedHashMap<>();
         for (DayEntry day : days.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
@@ -380,18 +470,13 @@ public class PlanService {
             found.computeIfAbsent(key(label), ignored -> new ArrayList<>())
                     .add("Week " + day.getWeekNumber() + " · " + NAMES[day.getDayIndex()]);
         }
-        for (WeekSubject subject : weekSubjects.findByUserId(userId)) {
-            String label = clean(subject.getSubject());
-            if (label.isEmpty()) {
+        for (SubjectDay day : subjectDays.findByUserIdOrderByWeekNumberAscDayIndexAsc(userId)) {
+            String label = clean(day.getTheme());
+            if (label.isEmpty() || day.getDayIndex() < 0 || day.getDayIndex() >= NAMES.length) {
                 continue;
             }
-            for (SubjectDay day : subjectDays.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, subject.getWeekNumber())) {
-                if (day.getDayIndex() < 0 || day.getDayIndex() >= NAMES.length) {
-                    continue;
-                }
-                found.computeIfAbsent(key(label), ignored -> new ArrayList<>())
-                        .add("Week " + subject.getWeekNumber() + " · " + NAMES[day.getDayIndex()] + " · parallel");
-            }
+            found.computeIfAbsent(key(label), ignored -> new ArrayList<>())
+                    .add("Week " + day.getWeekNumber() + " · " + NAMES[day.getDayIndex()] + " · parallel");
         }
         return found;
     }

@@ -67,7 +67,7 @@ function sittingId() {
 }
 
 function emptySitting() {
-  return { startedAt: null, pending: 0, id: "" };
+  return { startedAt: null, pending: 0, id: "", category: "" };
 }
 
 function parseSitting(raw) {
@@ -75,10 +75,12 @@ function parseSitting(raw) {
   try {
     const data = typeof raw === "string" ? JSON.parse(raw) : raw;
     const id = typeof data.id === "string" ? data.id : "";
+    const category = typeof data.category === "string" ? data.category : "";
     const startedAt = Number(data.startedAt);
     const pending = Number(data.pending);
-    if (Number.isFinite(startedAt) && startedAt > 0) return { startedAt, pending: 0, id };
-    if (Number.isFinite(pending) && pending > 0) return { startedAt: null, pending: Math.floor(pending), id };
+    if (Number.isFinite(startedAt) && startedAt > 0) return { startedAt, pending: 0, id, category };
+    if (Number.isFinite(pending) && pending > 0) return { startedAt: null, pending: Math.floor(pending), id, category };
+    if (category) return { startedAt: null, pending: 0, id, category };
   } catch {
     /* ignore a broken note */
   }
@@ -141,16 +143,18 @@ function clearStudy(theme) {
   }
 }
 
-function StudyTimer({ themeName, onLogged, onError }) {
+function StudyTimer({ themeName, categories, onLogged, onError }) {
   const [session, setSession] = useState(() => readStudy(themeName));
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const sessionRef = useRef(session);
   const nameRef = useRef(themeName);
+  const categoriesRef = useRef(categories);
   const seenTheme = useRef(themeName);
   sessionRef.current = session;
   nameRef.current = themeName;
+  categoriesRef.current = categories || [];
 
   useEffect(() => {
     if (seenTheme.current === themeName) return;
@@ -186,7 +190,7 @@ function StudyTimer({ themeName, onLogged, onError }) {
     if (busyRef.current || running) return;
     const pending = Math.max(0, Math.floor(sessionRef.current.pending || 0));
     const startedAt = Date.now() - pending * 1000;
-    const next = { startedAt, pending: 0, id: sessionRef.current.id || sittingId() };
+    const next = { startedAt, pending: 0, id: sessionRef.current.id || sittingId(), category: sessionRef.current.category || "" };
     sessionRef.current = next;
     setSession(next);
     setNow(Date.now());
@@ -202,19 +206,36 @@ function StudyTimer({ themeName, onLogged, onError }) {
       reset();
       return;
     }
-    const next = { startedAt: null, pending: seconds, id: current.id || sittingId() };
+    const next = { startedAt: null, pending: seconds, id: current.id || sittingId(), category: current.category || "" };
     sessionRef.current = next;
     setSession(next);
     writeStudy(themeName, next);
     onError("");
   }
 
-  function reset() {
+  function listedCategory(name) {
+    return (categoriesRef.current || []).some((item) => item.name === name) ? name : "";
+  }
+
+  function chooseCategory(value) {
     if (busyRef.current) return;
-    const next = { startedAt: null, pending: 0, id: "" };
+    const current = sessionRef.current;
+    const next = { ...current, category: value || "" };
     sessionRef.current = next;
     setSession(next);
-    clearStudy(themeName);
+    if (next.startedAt || next.pending > 0 || next.category) writeStudy(themeName, next);
+    else clearStudy(themeName);
+    onError("");
+  }
+
+  function reset() {
+    if (busyRef.current) return;
+    const category = sessionRef.current.category || "";
+    const next = { startedAt: null, pending: 0, id: "", category };
+    sessionRef.current = next;
+    setSession(next);
+    if (category) writeStudy(themeName, next);
+    else clearStudy(themeName);
     onError("");
   }
 
@@ -231,7 +252,8 @@ function StudyTimer({ themeName, onLogged, onError }) {
       reset();
       return;
     }
-    const frozen = { startedAt: null, pending: seconds, id };
+    const category = listedCategory(current.category);
+    const frozen = { startedAt: null, pending: seconds, id, category };
     sessionRef.current = frozen;
     setSession(frozen);
     writeStudy(theme, frozen);
@@ -240,12 +262,13 @@ function StudyTimer({ themeName, onLogged, onError }) {
     setBusy(true);
     onError("");
     try {
-      const next = await api.logStudy(theme, seconds);
+      const next = await api.logStudy(theme, seconds, category);
       clearStudy(theme);
       if (nameRef.current !== theme) return;
-      const idle = { startedAt: null, pending: 0, id: "" };
+      const idle = { startedAt: null, pending: 0, id: "", category };
       sessionRef.current = idle;
       setSession(idle);
+      if (category) writeStudy(theme, idle);
       onLogged(next);
     } catch (err) {
       studyPosts.delete(id);
@@ -263,6 +286,22 @@ function StudyTimer({ themeName, onLogged, onError }) {
     <section className="study-timer" aria-label="Study timer">
       <p className="study-label">Timer</p>
       <p className={`study-clock${running ? " is-running" : ""}`} role="timer">{formatSitting(shown)}</p>
+      {(categories || []).length > 0 && (
+        <label className="study-category">
+          <span>Category, optional</span>
+          <select
+            aria-label="Category for this sitting"
+            value={listedCategory(session.category) ? session.category : ""}
+            disabled={busy}
+            onChange={(event) => chooseCategory(event.target.value)}
+          >
+            <option value="">None</option>
+            {categories.map((item) => (
+              <option key={item.id} value={item.name}>{item.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="study-actions">
         {running ? (
           <button type="button" className="btn study-wide" onClick={pause} disabled={busy}>Pause</button>
@@ -283,6 +322,14 @@ function StudyTimer({ themeName, onLogged, onError }) {
   );
 }
 
+function Chevron({ open }) {
+  return (
+    <svg className={open ? "chevron is-open" : "chevron"} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export default function ThemePlanPage() {
   const params = useParams();
   const rawTheme = params["*"] || "";
@@ -300,6 +347,9 @@ export default function ThemePlanPage() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [keepNote, setKeepNote] = useState(false);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [timeOpen, setTimeOpen] = useState(false);
   const saveTimer = useRef(null);
   const textTimers = useRef({});
   const themeRef = useRef(null);
@@ -328,7 +378,14 @@ export default function ThemePlanPage() {
         if (found.theme === heldTheme.current && Date.now() < heldUntil.current && seconds + 0.001 < heldStudy.current) {
           seconds = current.studiedSeconds;
         }
-        return { ...current, studiedSeconds: seconds };
+        return {
+          ...current,
+          studiedSeconds: seconds,
+          categories: found.categories || [],
+          doneCount: found.doneCount,
+          openCount: found.openCount,
+          days: found.days || current.days,
+        };
       });
     }
     function load(first) {
@@ -431,6 +488,32 @@ export default function ThemePlanPage() {
     }
   }
 
+  async function addCategory(event) {
+    event.preventDefault();
+    const name = categoryName.trim();
+    if (!name) return;
+    setCategoryName("");
+    try {
+      const next = await api.addCategory(themeName, name);
+      showTheme(next);
+      setCategoriesOpen(true);
+      setStatus("Saved with your account.");
+    } catch (err) {
+      setCategoryName(name);
+      setError(err.message || "Could not add that category.");
+    }
+  }
+
+  async function removeCategory(item) {
+    try {
+      const next = await api.deleteCategory(item.id);
+      showTheme(next);
+      setStatus("Saved with your account.");
+    } catch (err) {
+      setError(err.message || "Could not remove that category.");
+    }
+  }
+
   async function remove(item) {
     try {
       const next = await api.deleteCheckpoint(item.id);
@@ -454,8 +537,10 @@ export default function ThemePlanPage() {
   }
 
   const rows = theme.checkpoints || [];
+  const categories = theme.categories || [];
   const passed = rows.filter((item) => item.done).length;
   const waiting = rows.length - passed;
+  const studied = Number(theme.studiedSeconds) || 0;
 
   return (
     <main className="archive theme-page">
@@ -468,12 +553,35 @@ export default function ThemePlanPage() {
           <p className="aim-summary">
             {rows.length === 0 ? "No aims yet" : `${passed} passed · ${waiting} not yet`}
           </p>
+          <div className="category-actions">
+            <button
+              type="button"
+              className="category-toggle"
+              aria-expanded={categoriesOpen}
+              onClick={() => setCategoriesOpen((open) => !open)}
+            >
+              <Chevron open={categoriesOpen} />
+              Categories
+            </button>
+            {categories.length > 0 && (
+              <button
+                type="button"
+                className="category-toggle"
+                aria-expanded={timeOpen}
+                onClick={() => setTimeOpen((open) => !open)}
+              >
+                <Chevron open={timeOpen} />
+                Time by category
+              </button>
+            )}
+          </div>
           {cycleStage(theme.studiedSeconds).done && <p className="theme-succeed">Succeed</p>}
         </div>
         <div className="theme-meter">
           <HourCycle seconds={theme.studiedSeconds || 0} />
           <StudyTimer
             themeName={theme.theme}
+            categories={categories}
             onLogged={(next) => {
               pullGen.current += 1;
               heldTheme.current = next && next.theme ? next.theme : theme.theme;
@@ -487,6 +595,55 @@ export default function ThemePlanPage() {
           />
         </div>
       </div>
+      {categoriesOpen && (
+        <section className="category-panel" aria-label="Categories">
+          {categories.length === 0 && <p className="hint">No categories yet. Add grammar, vocabulary, speaking, writing, or whatever this theme needs.</p>}
+          {categories.length > 0 && (
+            <ul>
+              {categories.map((item) => (
+                <li key={item.id}>
+                  <span>{item.name}</span>
+                  <button type="button" className="aim-remove" onClick={() => removeCategory(item)} aria-label={`Remove ${item.name}`}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form className="category-add" onSubmit={addCategory}>
+            <input
+              id="new-category"
+              type="text"
+              maxLength={80}
+              placeholder="New category"
+              aria-label="New category"
+              value={categoryName}
+              onChange={(event) => setCategoryName(event.target.value)}
+            />
+            <button type="submit" className="tab" disabled={!categoryName.trim()}>Add</button>
+          </form>
+          <p className="hint">A category is optional when you put {theme.theme} on a day. The time always counts on {theme.theme}. If you also choose a category, the same time counts there too.</p>
+        </section>
+      )}
+      {categories.length > 0 && timeOpen && (
+        <section className="category-panel" aria-label="Time spent in each category">
+          <ul className="category-time">
+            {categories.map((item) => {
+              const share = studied > 0 ? Math.max(0, Math.min(1, (Number(item.studiedSeconds) || 0) / studied)) : 0;
+              return (
+                <li key={item.id}>
+                  <div>
+                    <span>{item.name}</span>
+                    <strong>{formatStudied(item.studiedSeconds)}</strong>
+                  </div>
+                  <span className="category-bar" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="hint">These hours already sit inside the {theme.theme} total. A day with no category still counts on {theme.theme}.</p>
+        </section>
+      )}
       {error && <p className="banner" role="alert">{error}</p>}
       {(keepNote || plan.length > 0) && (
         <label className="theme-note">

@@ -36,14 +36,16 @@ public class SubjectService {
     private final SubjectDayRepository days;
     private final WeekRepository weeks;
     private final ThemePlanRepository plans;
+    private final CategoryService categories;
     private final CurrentAccount accounts;
 
     public SubjectService(WeekSubjectRepository subjects, SubjectDayRepository days, WeekRepository weeks,
-                          ThemePlanRepository plans, CurrentAccount accounts) {
+                          ThemePlanRepository plans, CategoryService categories, CurrentAccount accounts) {
         this.subjects = subjects;
         this.days = days;
         this.weeks = weeks;
         this.plans = plans;
+        this.categories = categories;
         this.accounts = accounts;
     }
 
@@ -60,7 +62,8 @@ public class SubjectService {
                     dayIndex,
                     NAMES[dayIndex],
                     start == null ? null : start.plusDays(dayIndex),
-                    subject.getSubject(),
+                    day.getTheme(),
+                    day.getCategory(),
                     day.getTargetSeconds(),
                     day.getElapsedSeconds(),
                     day.isRunning(),
@@ -118,6 +121,19 @@ public class SubjectService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This week has no extra subject.");
         }
         archiveSlot(user.getId(), week);
+    }
+
+    public synchronized SubjectDayView updateTheme(int weekNumber, int dayIndex, String theme, String category) {
+        SubjectDay entry = owned(weekNumber, dayIndex);
+        if (theme != null) {
+            entry.setTheme(themeText(theme));
+        }
+        if (category != null || theme != null) {
+            String raw = category != null ? category : entry.getCategory();
+            entry.setCategory(categories.accepted(entry.getUserId(), entry.getTheme(), raw));
+        }
+        days.save(entry);
+        return toView(requireSubject(entry.getUserId(), entry.getWeekNumber()), entry);
     }
 
     public SubjectDayView day(int weekNumber, int dayIndex) {
@@ -236,14 +252,14 @@ public class SubjectService {
             days.flush();
             return;
         }
-        double total = 0;
         for (SubjectDay day : days.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, weekNumber)) {
             applyElapsed(day);
             day.setRunning(false);
             day.setRunningSince(null);
-            total += ClockMath.credited(day.getElapsedSeconds(), day.getKeptSeconds(), day.getTargetSeconds());
+            double credited = ClockMath.credited(day.getElapsedSeconds(), day.getKeptSeconds(), day.getTargetSeconds());
+            keepOnPlan(userId, day.getTheme(), credited);
+            categories.addLogged(userId, day.getTheme(), day.getCategory(), credited);
         }
-        keepOnPlan(userId, subject.getSubject(), total);
         days.deleteAll(days.findByUserIdAndWeekNumberOrderByDayIndexAsc(userId, weekNumber));
         days.flush();
         subjects.delete(subject);
@@ -315,6 +331,8 @@ public class SubjectService {
                 NAMES[entry.getDayIndex()],
                 date,
                 clean(subject.getSubject()),
+                entry.getTheme(),
+                entry.getCategory(),
                 entry.getTargetSeconds(),
                 entry.getElapsedSeconds(),
                 entry.getKeptSeconds(),
@@ -396,6 +414,14 @@ public class SubjectService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Week must be 1 to 4");
         }
         return weekNumber;
+    }
+
+    private String themeText(String raw) {
+        String text = raw == null ? "" : raw;
+        if (text.length() > 4000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Theme is too long");
+        }
+        return text;
     }
 
     private String label(String raw) {
