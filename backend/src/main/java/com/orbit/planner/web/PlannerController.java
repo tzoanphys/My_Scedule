@@ -2,18 +2,21 @@ package com.orbit.planner.web;
 
 import com.orbit.planner.api.ApiTypes.AchievementView;
 import com.orbit.planner.api.ApiTypes.BoardView;
+import com.orbit.planner.api.ApiTypes.HistoryDayView;
 import com.orbit.planner.api.ApiTypes.HistoryWeekView;
 import com.orbit.planner.api.ApiTypes.DayUpdate;
 import com.orbit.planner.api.ApiTypes.DayView;
 import com.orbit.planner.api.ApiTypes.DetailCreate;
 import com.orbit.planner.api.ApiTypes.DetailUpdate;
 import com.orbit.planner.api.ApiTypes.ElapsedRequest;
+import com.orbit.planner.api.ApiTypes.RemainingWrite;
 import com.orbit.planner.api.ApiTypes.SubjectDayView;
 import com.orbit.planner.api.ApiTypes.SubjectWrite;
 import com.orbit.planner.api.ApiTypes.WeekUpdate;
 import com.orbit.planner.api.ApiTypes.WeekView;
 import com.orbit.planner.service.PlannerService;
 import com.orbit.planner.service.SubjectService;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -56,6 +59,15 @@ public class PlannerController {
     @GetMapping("/history")
     public List<HistoryWeekView> history() {
         return planner.history();
+    }
+
+    @PostMapping("/history/{startDate}/days/{day}/remaining")
+    public HistoryDayView continueHistory(@PathVariable LocalDate startDate, @PathVariable int day,
+                                          @RequestBody(required = false) RemainingWrite body) {
+        if (body == null || body.remainingSeconds() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "remainingSeconds is required");
+        }
+        return planner.continueHistory(startDate, day, body.remainingSeconds());
     }
 
     @PutMapping("/weeks/{week}")

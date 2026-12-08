@@ -23,6 +23,9 @@ public final class ApiTypes {
     public record ElapsedRequest(Double elapsedSeconds, Double targetSeconds) {
     }
 
+    public record RemainingWrite(Double remainingSeconds) {
+    }
+
     public record AuthRequest(String username, String password) {
     }
 

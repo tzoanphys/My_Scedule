@@ -9,6 +9,7 @@ import DayPage from "./pages/DayPage.jsx";
 import Gate from "./pages/Gate.jsx";
 import AchievementsPage from "./pages/AchievementsPage.jsx";
 import FocusPage from "./pages/FocusPage.jsx";
+import HistoryClockPage from "./pages/HistoryClockPage.jsx";
 import HistoryPage from "./pages/HistoryPage.jsx";
 import PlanPage from "./pages/PlanPage.jsx";
 import ThemePlanPage from "./pages/ThemePlanPage.jsx";
@@ -84,6 +85,7 @@ export default function App() {
               <Route path="/settings/rename" element={<RenameThemePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/achievements" element={<AchievementsPage />} />
+              <Route path="/history/:startDate/:day" element={<HistoryClockPage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/focus" element={<FocusPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />

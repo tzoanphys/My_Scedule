@@ -38,6 +38,10 @@ export const api = {
   board: () => request("/api/board"),
   achievements: () => request("/api/achievements"),
   history: () => request("/api/history"),
+  historyRemaining: (startDate, dayIndex, remainingSeconds) => request(`/api/history/${startDate}/days/${dayIndex}/remaining`, {
+    method: "POST",
+    body: JSON.stringify({ remainingSeconds }),
+  }),
   plans: () => request("/api/plans"),
   addTheme: (theme) => request("/api/plans/themes", { method: "POST", body: JSON.stringify({ theme }) }),
   renameTheme: (from, to) => request("/api/plans/rename", { method: "PUT", body: JSON.stringify({ from, to }) }),
@@ -84,6 +88,16 @@ export const api = {
   updateDetail: (id, body) => request(`/api/details/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteDetail: (id) => request(`/api/details/${id}`, { method: "DELETE" }),
 };
+
+export function saveHistoryKeepalive(startDate, day, remainingSeconds) {
+  fetch(`/api/history/${startDate}/days/${day}/remaining`, {
+    method: "POST",
+    keepalive: true,
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ remainingSeconds }),
+  }).catch(() => {});
+}
 
 export function saveDayKeepalive(week, day, body) {
   fetch(`/api/days/${week}/${day}`, {

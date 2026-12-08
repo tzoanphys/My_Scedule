@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { formatDay, formatLeft } from "../time.js";
 
@@ -42,27 +43,38 @@ export default function HistoryPage() {
             {week.program ? ` · ${week.program}` : ""}
           </p>
           <ul className="record-list">
-            {(week.days || []).map((day) => (
-              <li key={day.dayIndex}>
-                <p className="history-when">
-                  <strong>{day.dayName}</strong>
-                  {formatDay(day.date) && <span>- {formatDay(day.date)}</span>}
-                </p>
-                {day.theme && <em>{day.theme}{day.category ? ` · ${day.category}` : ""}</em>}
-                {(day.details || []).length > 0 && (
-                  <ul className="history-details">
-                    {day.details.map((detail, index) => (
-                      <li key={`${day.dayIndex}-${index}`} className={detail.done ? "is-done" : ""}>
-                        <span>{detail.text}</span>
-                        {detail.done && <span className="done-mark">Completed</span>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {formatLeft(day.remainingSeconds) && <span className="time-left">{formatLeft(day.remainingSeconds)}</span>}
-                {day.completed && <span className="done-mark">Finished</span>}
-              </li>
-            ))}
+            {(week.days || []).map((day) => {
+              const left = formatLeft(day.remainingSeconds);
+              return (
+                <li key={day.dayIndex}>
+                  <p className="history-when">
+                    <strong>{day.dayName}</strong>
+                    {formatDay(day.date) && <span>- {formatDay(day.date)}</span>}
+                  </p>
+                  {day.theme && <em>{day.theme}{day.category ? ` · ${day.category}` : ""}</em>}
+                  {(day.details || []).length > 0 && (
+                    <ul className="history-details">
+                      {day.details.map((detail, index) => (
+                        <li key={`${day.dayIndex}-${index}`} className={detail.done ? "is-done" : ""}>
+                          <span>{detail.text}</span>
+                          {detail.done && <span className="done-mark">Completed</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {left && (
+                    <Link
+                      className="history-time"
+                      to={`/history/${week.startDate}/${day.dayIndex}`}
+                      aria-label={`Open the countdown for ${day.dayName}, ${left}`}
+                    >
+                      {left}
+                    </Link>
+                  )}
+                  {day.completed && <span className="done-mark">Finished</span>}
+                </li>
+              );
+            })}
           </ul>
         </section>
       ))}

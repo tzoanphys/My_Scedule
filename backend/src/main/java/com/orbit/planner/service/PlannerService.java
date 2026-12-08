@@ -188,16 +188,7 @@ public class PlannerService {
         for (HistoryWeek week : historyWeeks.findByUserIdOrderByStartDateDescWeekNumberDesc(userId)) {
             List<HistoryDayView> stored = new ArrayList<>();
             for (HistoryDay day : historyDays.findByHistoryWeekIdOrderByDayIndexAsc(week.getId())) {
-                stored.add(new HistoryDayView(
-                        day.getDayIndex(),
-                        day.getDayName(),
-                        day.getDate(),
-                        text(day.getTheme()),
-                        text(day.getCategory()),
-                        text(day.getNotes()),
-                        day.isCompleted(),
-                        unpackDetails(day.getDetailsSnapshot()),
-                        shownLeft(day)));
+                stored.add(toHistoryDay(day));
             }
             list.add(new HistoryWeekView(
                     week.getWeekNumber(),
@@ -207,6 +198,44 @@ public class PlannerService {
                     stored));
         }
         return list;
+    }
+
+    public synchronized HistoryDayView continueHistory(LocalDate startDate, int dayIndex, double remainingSeconds) {
+        if (startDate == null || dayIndex < 0 || dayIndex > 6) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a day from history.");
+        }
+        if (Double.isNaN(remainingSeconds) || remainingSeconds < -0.001 || remainingSeconds > 24 * 60 * 60) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That remaining time is not a real duration.");
+        }
+        Long userId = ownerId();
+        HistoryWeek week = historyWeeks.findByUserIdAndStartDate(userId, startDate)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "That week is not in history."));
+        HistoryDay day = historyDays.findByHistoryWeekIdAndDayIndex(week.getId(), dayIndex)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "That day is not in history."));
+        if (day.getUserId() != null && !userId.equals(day.getUserId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "That day is not in history.");
+        }
+        if (day.isCompleted()) {
+            return toHistoryDay(day);
+        }
+        Double before = shownLeft(day);
+        if (before == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This day has no time left to continue.");
+        }
+        double after = Math.min(before, Math.max(0, remainingSeconds));
+        boolean finished = after <= 30;
+        double credited = finished ? before : before - after;
+        if (credited > 0) {
+            day.setElapsedSeconds(Math.max(0, day.getElapsedSeconds()) + credited);
+        }
+        if (finished) {
+            day.setCompleted(true);
+            day.setRemainingSeconds(null);
+        } else {
+            day.setRemainingSeconds(after);
+        }
+        historyDays.save(day);
+        return toHistoryDay(day);
     }
 
     public BoardView board() {
@@ -790,6 +819,19 @@ public class PlannerService {
         }
         double left = target - run;
         return left > 30 ? left : null;
+    }
+
+    private HistoryDayView toHistoryDay(HistoryDay day) {
+        return new HistoryDayView(
+                day.getDayIndex(),
+                day.getDayName(),
+                day.getDate(),
+                text(day.getTheme()),
+                text(day.getCategory()),
+                text(day.getNotes()),
+                day.isCompleted(),
+                unpackDetails(day.getDetailsSnapshot()),
+                shownLeft(day));
     }
 
     private Double shownLeft(HistoryDay day) {
